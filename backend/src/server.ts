@@ -3,6 +3,8 @@ import cors from "cors";
 import "dotenv/config";
 import { connectDB } from "./db.js";
 import { Restaurant, Dish } from "./models.js";
+import authRoutes from "./routes/auth.routes.js";
+import profileRoutes from "./routes/profile.routes.js";
 
 const app = express();
 
@@ -10,8 +12,15 @@ app.use(cors({
   origin: "http://localhost:5173"
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
+// Authentication routes
+app.use("/api", authRoutes);
+
+// User profile routes
+app.use("/api/profile", profileRoutes);
+
+// Health check
 app.get("/api/health", async (req, res) => {
   try {
     res.json({
@@ -39,6 +48,6 @@ async function start() {
 }
 
 start().catch(() => {
-  console.error("Database connection failed");
+  console.error("Server startup failed");
   process.exit(1);
 });
