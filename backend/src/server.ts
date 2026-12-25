@@ -11,16 +11,20 @@ import restaurantRoutes from "./routes/restaurant.routes.js";
 import cartRoutes from "./routes/cart.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 
-import {
-  startOrderSimulator
-} from "./services/tracking.service.js";
+import { startOrderSimulator } from "./services/tracking.service.js";
+
+import mcpRoutes from "./mcp/mcp.routes.js";
 
 const app = express();
 
-app.use(cors({
-  origin: "http://localhost:5173"
-}));
+// CORS configuration
+app.use(
+  cors({
+    origin: "http://localhost:5173"
+  })
+);
 
+// JSON request body configuration
 app.use(express.json({ limit: "100kb" }));
 
 // Authentication routes
@@ -32,22 +36,32 @@ app.use("/api/profile", profileRoutes);
 // Restaurant and menu routes
 app.use("/api/restaurants", restaurantRoutes);
 
-// Shopping cart routes
+// Cart management routes
 app.use("/api/cart", cartRoutes);
 
 // Order management routes
 app.use("/api/orders", orderRoutes);
 
-// Health check API
+// MCP Streamable HTTP endpoint
+app.use("/mcp", mcpRoutes);
+
+// Health check endpoint
 app.get("/api/health", async (req, res) => {
   try {
-    res.json({
+    const restaurantCount =
+      await Restaurant.countDocuments();
+
+    const dishCount =
+      await Dish.countDocuments();
+
+    res.status(200).json({
       status: "healthy",
       application: "Twiggy Genie",
       database: "connected",
-      restaurants: await Restaurant.countDocuments(),
-      dishes: await Dish.countDocuments()
+      restaurants: restaurantCount,
+      dishes: dishCount
     });
+
   } catch {
     res.status(503).json({
       status: "unhealthy",
@@ -65,16 +79,27 @@ async function start() {
   await connectDB();
 
   const server = app.listen(PORT, () => {
-    console.log(`Twiggy Genie running on port ${PORT}`);
+    console.log(
+      `Twiggy Genie running on port ${PORT}`
+    );
+
+    console.log(
+      `MCP endpoint: http://localhost:${PORT}/mcp`
+    );
 
     startOrderSimulator();
   });
 
   server.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") {
-      console.error(`Port ${PORT} is already in use`);
+      console.error(
+        `Port ${PORT} is already in use`
+      );
     } else {
-      console.error("Server error:", error.code);
+      console.error(
+        "Server error:",
+        error.code
+      );
     }
 
     process.exit(1);
@@ -86,6 +111,7 @@ start().catch((error) => {
   console.error("Server startup failed");
 
   console.error("Error type:", error.name);
+
   console.error("Error code:", error.code);
 
   console.error(
