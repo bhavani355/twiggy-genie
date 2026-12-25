@@ -1,10 +1,19 @@
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
+
 import { connectDB } from "./db.js";
 import { Restaurant, Dish } from "./models.js";
+
 import authRoutes from "./routes/auth.routes.js";
 import profileRoutes from "./routes/profile.routes.js";
+import restaurantRoutes from "./routes/restaurant.routes.js";
+import cartRoutes from "./routes/cart.routes.js";
+import orderRoutes from "./routes/order.routes.js";
+
+import {
+  startOrderSimulator
+} from "./services/tracking.service.js";
 
 const app = express();
 
@@ -20,7 +29,16 @@ app.use("/api", authRoutes);
 // User profile routes
 app.use("/api/profile", profileRoutes);
 
-// Health check
+// Restaurant and menu routes
+app.use("/api/restaurants", restaurantRoutes);
+
+// Shopping cart routes
+app.use("/api/cart", cartRoutes);
+
+// Order management routes
+app.use("/api/orders", orderRoutes);
+
+// Health check API
 app.get("/api/health", async (req, res) => {
   try {
     res.json({
@@ -32,22 +50,51 @@ app.get("/api/health", async (req, res) => {
     });
   } catch {
     res.status(503).json({
-      status: "unhealthy"
+      status: "unhealthy",
+      database: "disconnected"
     });
   }
 });
 
 const PORT = Number(process.env.PORT) || 5000;
 
+// Start backend server
 async function start() {
+  console.log("Connecting to MongoDB...");
+
   await connectDB();
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Twiggy Genie running on port ${PORT}`);
+
+    startOrderSimulator();
+  });
+
+  server.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(`Port ${PORT} is already in use`);
+    } else {
+      console.error("Server error:", error.code);
+    }
+
+    process.exit(1);
   });
 }
 
-start().catch(() => {
+// Handle startup errors
+start().catch((error) => {
   console.error("Server startup failed");
+
+  console.error("Error type:", error.name);
+  console.error("Error code:", error.code);
+
+  console.error(
+    "Reason:",
+    String(error.message).replace(
+      /mongodb(?:\+srv)?:\/\/[^\s]+/gi,
+      "[REDACTED]"
+    )
+  );
+
   process.exit(1);
 });
