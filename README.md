@@ -576,3 +576,12 @@ Mahatma Gandhi Institute of Technology, Hyderabad
 GitHub: [bhavani355](https://github.com/bhavani355)
 
 Project Repository: [Twiggy Genie](https://github.com/bhavani355/twiggy-genie)
+
+## Live Deployment
+
+- Web Application: https://twiggy-genie-ub08.onrender.com
+- MCP Endpoint: https://twiggy-genie-ub08.onrender.com/mcp
+- Health Check: https://twiggy-genie-ub08.onrender.com/api/health
+- Evaluation Token: POST https://twiggy-genie-ub08.onrender.com/api/eval/token
+
+The free hosting instance may require a short warm-up period after inactivity.
