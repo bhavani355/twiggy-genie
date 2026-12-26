@@ -8,3 +8,13 @@ coverage/
 *.bak
 
 *.bak
+
+# Evaluation debug files
+backend/evaluation-debug.zip
+backend/evaluation-results/before-*.json
+backend/evaluation-results/report.json
+backend/evaluation-results/evaluation.csv
+
+# Environment and backup files
+.env
+*.bak

@@ -1,3 +1,5 @@
+import chatRoutes from "./routes/chat.routes.js";
+
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
@@ -44,6 +46,9 @@ app.use("/api/orders", orderRoutes);
 
 // MCP Streamable HTTP endpoint
 app.use("/mcp", mcpRoutes);
+
+// AI Chat API
+app.use("/api/chat", chatRoutes);
 
 // Health check endpoint
 app.get("/api/health", async (req, res) => {

@@ -1,3 +1,4 @@
+import { parseSearch, emptySearch } from "./search-plan.js";
 import {
   handleTrackingRequest
 } from "./tracking.agent.js";
@@ -63,6 +64,18 @@ const restaurantSchema = z.object({
 // ========================================
 // SEARCH VALIDATION SCHEMA
 // ========================================
+
+const filteredSearchSchema = z.object({
+  total: z.number(),
+  restaurants: z.array(restaurantSchema.extend({
+    is_open: z.boolean(),
+    price_band: z.union([z.number(),z.string()]),
+    matching_dishes: z.array(dishSchema.extend({
+      jain_friendly: z.boolean(),
+      spice_level: z.number()
+    }))
+  }))
+});
 
 const searchSchema = z.object({
   total: z.number(),
@@ -865,8 +878,47 @@ export async function generateAgentResponse(
     }
 
     // ========================================
-    // PROCESS NEW REQUESTS THROUGH GEMINI
+    // CLARIFY QUANTITIES AND HANDLE STRUCTURED SEARCH BEFORE GEMINI
     // ========================================
+
+    // A quantity without an item is not authorization to change the cart.
+    if (/^make (?:it|that) (?:one|two|three|four|five|\d+)[.!?]*$/i.test(message.trim())) {
+      return {success:true, message:"Which dish would you like to change the quantity for?", toolUsed:null};
+    }
+
+    const plan = parseSearch(message);
+    if (plan) {
+      const client = await createAgentMCPClient(token);
+      try {
+        const raw = await client.executeTool("search_restaurants", plan.args);
+        const source = filteredSearchSchema.parse(raw);
+        const lightOption = /\b(salad|idli|sprouts|upma|khichdi)\b/i;
+        const eligible = (d: {jain_friendly?:boolean; veg_type:string}) =>
+          !plan.jain || (d.jain_friendly === true && d.veg_type === "veg");
+        const preferLight = plan.light && source.restaurants.some(shop =>
+          shop.matching_dishes.some(d => eligible(d) && lightOption.test(d.name)));
+        const restaurants = source.restaurants.map(shop => {
+          const dishes = shop.matching_dishes.filter(d =>
+            eligible(d) && (!preferLight || lightOption.test(d.name)));
+          return {...shop, matching_dishes:dishes,
+            minimum_price:Math.min(...dishes.map(d => d.price)),
+            minimum_eta:Math.min(...dishes.map(d => d.eta_minutes))};
+        }).filter(shop => shop.matching_dishes.length > 0);
+        const data = {total:restaurants.length, restaurants};
+        if (!restaurants.length) {
+          clearRecommendations(token);
+          return {success:true, message:emptySearch(plan), data, toolUsed:"search_restaurants"};
+        }
+        let note = plan.light ? "I don't have nutrition data to verify which meals are light. " : "";
+        if (plan.excluded.length || plan.ingredient) {
+          note += "Allergen labels are from the menu. Please check cross-contact with the restaurant. ";
+        }
+        return {success:true, message:note + formatRestaurantSearch(data, token),
+          toolUsed:"search_restaurants", data};
+      } finally {
+        await client.close();
+      }
+    }
 
     const result = await processAIRequest(
       message,
