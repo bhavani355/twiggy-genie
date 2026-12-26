@@ -109,7 +109,14 @@ type TestStatus =
   | "REVIEW"
   | "ERROR";
 
+import {collect,aggregate,type RunStats} from "./scenario-metrics.js";
+import type {Trace} from "../src/agent/metrics.js";
+// The evaluator runs scenarios sequentially. One collector spans every turn of one scenario.
+let meter=collect();
+
 interface TestResult {
+  metrics:RunStats;
+  violations:string[];
   id: number;
   request: string;
   profile: Profile;
@@ -250,6 +257,7 @@ async function apiRequest<T>(
     ? ((body as {message?:string})?.message === "Place my order" ? "preview"
       : /^Add /i.test((body as {message?:string})?.message ?? "") ? "cart" : "initial chat")
     : endpoint;
+  if(endpoint==="/chat") meter.start();
   const started = Date.now();
   try {
   const response = await fetch(
@@ -284,6 +292,7 @@ async function apiRequest<T>(
     success?: boolean;
   };
 
+  if(endpoint==="/chat") meter.receive((data as {metrics?:Trace}|null)?.metrics);
   if (!data || data.success === false) {
 
     throw new Error(
@@ -1160,6 +1169,8 @@ async function evaluateScenario(
 
     return {
       id: scenario.id,
+      metrics:meter.finish(),
+      violations:[...failed],
 
       request: scenario.text,
 
@@ -1195,6 +1206,8 @@ async function evaluateScenario(
 
     return {
       id: scenario.id,
+      metrics:meter.finish(),
+      violations:[...failed],
 
       request: scenario.text,
 
@@ -1279,6 +1292,7 @@ function saveReport(
       : 0;
 
   const summary = {
+    ...aggregate(results),
     totalScenarios: total,
 
     attempted: results.length,
@@ -1365,6 +1379,12 @@ function saveReport(
 
     `| Automated pass percentage | ${passPercentage}% |`,
 
+    `| Distinct failed checks | ${summary.constraintViolations} |`,
+    `| Scenarios with violations | ${summary.scenariosWithViolations} |`,
+    `| Average MCP calls per measured scenario | ${summary.averageToolCalls??"N/A"} |`,
+    `| MCP coverage | ${summary.toolCoverage}/${results.length} |`,
+    `| Estimated Gemini USD | ${summary.estimatedCostUSD??"N/A"} |`,
+    `| Cost coverage | ${summary.costCoverage}/${results.length} |`,
     `| Average scenario time | ${averageDuration} ms |`,
 
     "",
@@ -1442,7 +1462,7 @@ function saveReport(
       "Tool Used",
       "Status",
       "Remarks",
-      "Duration MS"
+      "Violations", "MCP calls", "Estimated USD", "Duration MS"
     ].map(csvCell).join(",")
   ];
 
@@ -1464,7 +1484,7 @@ function saveReport(
 
         result.reasons.join(" | "),
 
-        result.durationMs
+        result.violations.length, result.metrics.calls??"N/A", result.metrics.usd??"N/A", result.durationMs
       ]
         .map(csvCell)
         .join(",")
@@ -1642,6 +1662,7 @@ async function main(): Promise<void> {
 
       if (
         matchingScenario &&
+        result.metrics?.version===1 && Array.isArray(result.violations) &&
         result.status !== "ERROR" &&
         matchingScenario.text ===
           result.request &&
@@ -1735,6 +1756,7 @@ async function main(): Promise<void> {
       )
     );
 
+    meter=collect();
     const result =
       await evaluateScenario(
         scenario,
@@ -1837,6 +1859,32 @@ async function main(): Promise<void> {
   );
 
   console.table(summary);
+  if(summary.pending===0 && summary.errors===0 && summary.toolCoverage===summary.attempted){
+    const readme=join(root,"README.md");
+    if(existsSync(readme)){
+      const source=readFileSync(readme,"utf8");
+      const block=/<!-- M6:START -->[\s\S]*?<!-- M6:END -->/;
+      const stats=[
+        "<!-- M6:START -->",
+        "### Latest instrumented evaluation",
+        "",
+        "| Metric | Result |","|---|---:|",
+        `| Automated task success | ${summary.passed}/${summary.totalScenarios} (${summary.passPercentage}%) |`,
+        `| Fail / review / error | ${summary.failed} / ${summary.review} / ${summary.errors} |`,
+        `| Detected violations / affected scenarios | ${summary.constraintViolations} / ${summary.scenariosWithViolations} |`,
+        `| Mean MCP calls per scenario | ${summary.averageToolCalls} |`,
+        `| Mean scenario latency | ${summary.averageScenarioTimeMs} ms |`,
+        `| Estimated Gemini cost, USD | ${summary.estimatedCostUSD??"Unavailable"} |`,
+        `| Mean Gemini cost per scenario, USD | ${summary.averageCostUSD??"Unavailable"} |`,
+        `| Cost coverage | ${summary.costCoverage}/${summary.attempted} |`,
+        "<!-- M6:END -->"
+      ].join("\n");
+      if(block.test(source)) {
+        writeFileSync(readme,source.replace(block,stats),"utf8");
+        console.log("Updated README.md with measured results.");
+      }
+    }
+  } else console.log("README unchanged. Complete the run with the instrumented server.");
 
   console.log(
     "\nReports saved inside:"

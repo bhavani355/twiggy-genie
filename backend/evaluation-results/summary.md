@@ -1,6 +1,6 @@
 # Twiggy Genie Evaluation Report
 
-Generated on 2026-12-26T15:34:07.457Z
+Generated on 2026-12-26T17:11:53.858Z
 
 ## Evaluation Summary
 
@@ -14,7 +14,13 @@ Generated on 2026-12-26T15:34:07.457Z
 | Errors | 0 |
 | Pending | 0 |
 | Automated pass percentage | 85% |
-| Average scenario time | 592 ms |
+| Distinct failed checks | 0 |
+| Scenarios with violations | 0 |
+| Average MCP calls per measured scenario | 1.225 |
+| MCP coverage | 40/40 |
+| Estimated Gemini USD | 0.000605 |
+| Cost coverage | 40/40 |
+| Average scenario time | 1079 ms |
 
 ## Test Results
 

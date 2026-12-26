@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import {
   addToCart,
+  updateCartItem,
+  swapCartItem,
   viewCart,
   CartError
 } from "../services/cart.service.js";
@@ -151,7 +153,11 @@ const addToCartInput = z.object({
     .min(1)
     .max(100)
     .optional()
-    .describe("Quantity to add, defaults to 1")
+    .describe("Units to add (default 1), or required final count for set mode"),
+  replaceDishId: z.string().regex(/^D\d{4}$/).optional(),
+  expectedTotal: z.number().nonnegative().optional(),
+  mode: z.enum(["add","set","swap"]).optional(),
+  expectedRevision: z.number().int().nonnegative().optional()
 }).strict();
 
 // ========================================
@@ -612,7 +618,7 @@ export function createMcpServer(userId: string) {
         "Add a selected dish to the authenticated user's " +
         "shopping cart. Validate dietary restrictions, " +
         "allergens, restaurant availability and quantity. " +
-        "Repeated calls increase the quantity. Return the " +
+        "By default calls increase the quantity. To edit an existing item, use mode set, final quantity and expectedRevision from view_cart. For an approved milder replacement use mode swap with replaceDishId (old), dishId (new), expectedRevision and expectedTotal (new cart total), omitting quantity. Return the " +
         "updated cart, total price, budget warnings and " +
         "estimated delivery time. This does not place " +
         "an order.",
@@ -630,11 +636,26 @@ export function createMcpServer(userId: string) {
           quantity = 1
         } = input;
 
-        const cart = await addToCart(
-          userId,
-          dishId,
-          quantity
-        );
+        if (input.mode === "swap") {
+          if (!input.replaceDishId || input.expectedRevision === undefined ||
+              input.expectedTotal === undefined || input.quantity !== undefined) {
+            return toolError("Swap requires replaceDishId, expectedRevision and expectedTotal. Omit quantity.");
+          }
+          const swapped = await swapCartItem(userId,input.replaceDishId,dishId,input.expectedRevision,input.expectedTotal);
+          return toolResult(cartOutputSchema.parse(swapped));
+        }
+        if (input.replaceDishId !== undefined || input.expectedTotal !== undefined) {
+          return toolError("Replacement fields require swap mode.");
+        }
+        if (input.mode === "set" && (input.expectedRevision === undefined || input.quantity === undefined)) {
+          return toolError("Set mode requires quantity and the current cart revision.");
+        }
+        if (input.mode !== "set" && input.expectedRevision !== undefined) {
+          return toolError("Specify set mode to edit an existing item.");
+        }
+        const cart = input.mode === "set"
+          ? await updateCartItem(userId, dishId, quantity, input.expectedRevision)
+          : await addToCart(userId, dishId, quantity);
 
         const result = cartOutputSchema.parse(cart);
 

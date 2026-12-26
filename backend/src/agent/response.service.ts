@@ -1,3 +1,5 @@
+import { takeSwap, rememberSwap, swapCommand, selectLine, milder } from "./swap.js";
+import { parseQuantity, chooseItem } from "./quantity.js";
 import { parseSearch, emptySearch } from "./search-plan.js";
 import {
   handleTrackingRequest
@@ -197,7 +199,7 @@ function formatDishDetails(
   message +=
     `Restaurant: ${dish.restaurantName}\n`;
 
-  message += `Price: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${dish.price}\n`;
+  message += `Price: ₹${dish.price}\n`;
 
   message += `Rating: ${dish.rating}/5\n`;
 
@@ -233,7 +235,7 @@ function formatRecommendations(
     message +=
       `Restaurant: ${dish.restaurantName}\n`;
 
-    message += `Price: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${dish.price}\n`;
+    message += `Price: ₹${dish.price}\n`;
 
     message += `Rating: ${dish.rating}/5\n`;
 
@@ -422,17 +424,17 @@ function formatCart(
       `Quantity: ${item.quantity}\n`;
 
     message +=
-      `Subtotal: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${item.subtotal}\n\n`;
+      `Subtotal: ₹${item.subtotal}\n\n`;
   });
 
   message +=
     `Total items: ${cart.totalItems}\n`;
 
   message +=
-    `Total amount: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${cart.totalPrice}\n`;
+    `Total amount: ₹${cart.totalPrice}\n`;
 
   message +=
-    `Your budget: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${cart.budget}\n`;
+    `Your budget: ₹${cart.budget}\n`;
 
   message +=
     `Estimated delivery: ${cart.etaMinutes} minutes\n`;
@@ -442,14 +444,14 @@ function formatCart(
     const excess = cart.totalPrice - cart.budget;
 
     message +=
-      `\nYour cart exceeds your budget by ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${excess}.\n`;
+      `\nYour cart exceeds your budget by ₹${excess}.\n`;
   }
 
   if (cart.requiresExtraConfirmation) {
 
     message +=
       "\nThis order requires additional confirmation " +
-      "because it exceeds ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹2000.\n";
+      "because it exceeds ₹2000.\n";
   }
 
   return message;
@@ -678,7 +680,7 @@ async function handleMemoryRequest(
 
       responseMessage =
         `${verifiedDish.dishName} from ` +
-        `${verifiedDish.restaurantName} costs ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹${verifiedDish.price}.`;
+        `${verifiedDish.restaurantName} costs ₹${verifiedDish.price}.`;
 
     }
 
@@ -782,6 +784,46 @@ export async function generateAgentResponse(
     // HANDLE AI CART MANAGEMENT
     // ========================================
 
+    const prior = takeSwap(token);
+    const swap = swapCommand(message);
+    if (swap) {
+      clearPendingCheckout(token);
+      const reply = (message:string) => ({success:true,toolUsed:null,message});
+      if (swap.action === "cancel swap") return reply("Swap cancelled. Your cart is unchanged.");
+      if (swap.action === "clarify") return reply('Which dish should be milder? Try "Swap item 1 for something less spicy".');
+      if (swap.action === "confirm swap" && !prior) return reply("No active swap. Please request a new suggestion.");
+      const client = await createAgentMCPClient(token);
+      try {
+        const cart = cartSchema.extend({restaurantId:z.string().nullable(),revision:z.number().int()})
+          .parse(await client.executeTool("view_cart",{}));
+        const show = (message:string) => ({success:true,toolUsed:"view_cart" as const,data:cart,message});
+        if (!cart.items.length || !cart.restaurantId) return show("Your cart is empty. Which dish would you like to add?");
+        const confirming = swap.action === "confirm swap";
+        const line = confirming ? cart.items.find(i => i.dishId === prior?.oldId)
+          : selectLine(swap.target ?? "",cart.items);
+        if (confirming && (!line || cart.revision !== prior?.revision)) return show("The cart changed. Please request a new swap.");
+        if (!line) return show('Which item should I swap? Try "Swap item 1 for something less spicy".\n\n'+formatCart(cart));
+        const {menu} = menuSchema.extend({menu:z.array(dishSchema.extend({spice_level:z.number()}))})
+          .parse(await client.executeTool("get_menu",{restaurantId:cart.restaurantId}));
+        const offer = milder(cart,line,menu);
+        if (!offer) return show("I couldn't find a milder option here within budget and dietary limits. Your cart is unchanged.");
+        if (!confirming) {
+          rememberSwap(token,offer);
+          return show(offer.details+'\n\nYour cart is unchanged. Reply "Confirm swap" or "Cancel swap" within two minutes.');
+        }
+        if (JSON.stringify(offer) !== JSON.stringify(prior)) return show("The suggestion changed. Please request a new swap.");
+        const updated = await client.executeTool("add_to_cart",{
+          mode:"swap",replaceDishId:offer.oldId,dishId:offer.dishId,
+          expectedRevision:offer.revision,expectedTotal:offer.total
+        });
+        return {success:true,toolUsed:"add_to_cart",data:updated,message:"Swap complete.\n\n"+formatCart(updated)};
+      } catch {
+        return {success:false,toolUsed:null,message:"I couldn't verify the swap. Check your cart before retrying."};
+      } finally {
+        await client.close();
+      }
+    }
+
     const directCartRequest = message
       .toLowerCase()
       .trim()
@@ -881,9 +923,33 @@ export async function generateAgentResponse(
     // CLARIFY QUANTITIES AND HANDLE STRUCTURED SEARCH BEFORE GEMINI
     // ========================================
 
-    // A quantity without an item is not authorization to change the cart.
-    if (/^make (?:it|that) (?:one|two|three|four|five|\d+)[.!?]*$/i.test(message.trim())) {
-      return {success:true, message:"Which dish would you like to change the quantity for?", toolUsed:null};
+    // Use a fresh authenticated cart. Never infer a cart line from recommendation positions.
+    const edit = parseQuantity(message);
+    if (edit) {
+      const client = await createAgentMCPClient(token);
+      try {
+        const snapshot = cartSchema.extend({revision:z.number().int().nonnegative()})
+          .parse(await client.executeTool("view_cart", {}));
+        const selection = chooseItem(edit, snapshot.items);
+        if (!selection.item) {
+          return {success:true, message:selection.feedback + "\n\n" + formatCart(snapshot),
+            toolUsed:"view_cart",data:snapshot};
+        }
+        clearPendingCheckout(token);
+        const updated = await client.executeTool("add_to_cart",{
+          dishId:selection.item.dishId,
+          quantity:edit.quantity,
+          mode:"set",
+          expectedRevision:snapshot.revision
+        });
+        return {success:true,toolUsed:"add_to_cart",data:updated,
+          message:"Updated "+selection.item.name+" to "+edit.quantity+".\n\n"+formatCart(updated)};
+      } catch {
+        return {success:false,toolUsed:null,
+          message:"I couldn't verify the quantity change. Check your cart before retrying."};
+      } finally {
+        await client.close();
+      }
     }
 
     const plan = parseSearch(message);
@@ -897,9 +963,16 @@ export async function generateAgentResponse(
           !plan.jain || (d.jain_friendly === true && d.veg_type === "veg");
         const preferLight = plan.light && source.restaurants.some(shop =>
           shop.matching_dishes.some(d => eligible(d) && lightOption.test(d.name)));
+        // Prefer daypart matches only inside the existing, filtered candidate set.
+        const meal = /\bbreakfast\b/i.test(message) ? /idli|dosa|paratha|upma|vada\b/i
+          : /\blunch\b/i.test(message) ? /thali|rice|biryani|khichdi|roll|bowl|salad/i
+          : /\bdinner\b/i.test(message) ? /thali|dal|biryani|curry|paneer|noodles|masala/i
+          : null;
+        const mealAvailable = meal && source.restaurants.some(shop =>
+          shop.matching_dishes.some(d => eligible(d) && (!preferLight || lightOption.test(d.name)) && meal.test(d.name)));
         const restaurants = source.restaurants.map(shop => {
           const dishes = shop.matching_dishes.filter(d =>
-            eligible(d) && (!preferLight || lightOption.test(d.name)));
+            eligible(d) && (!preferLight || lightOption.test(d.name)) && (!mealAvailable || !meal || meal.test(d.name)));
           return {...shop, matching_dishes:dishes,
             minimum_price:Math.min(...dishes.map(d => d.price)),
             minimum_eta:Math.min(...dishes.map(d => d.eta_minutes))};

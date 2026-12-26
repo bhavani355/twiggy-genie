@@ -1,3 +1,4 @@
+import { recordTool } from "./metrics.js";
 import {
   Client,
   StreamableHTTPClientTransport
@@ -116,6 +117,7 @@ export async function createAgentMCPClient(
 
       try {
 
+        recordTool(name);
         const result = await client.callTool({
           name,
           arguments: args

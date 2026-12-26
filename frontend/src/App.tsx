@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { mealIdea } from "./meal"
+
 type Profile = {city:string; diet:string; budget:number; allergens:string[]}
 type Dish = {id:string;name:string;price:number;rating:number;eta_minutes:number;veg_type:string;allergens:string[]}
 type Shop = {name:string;matching_dishes:Dish[]}
 type Cart = {items:{dishId:string;quantity:number;name:string;subtotal:number}[];totalItems:number;totalPrice:number;restaurantName?:string}
-type Result = {success:boolean;message:string;toolUsed?:string;data?:Partial<Cart> & {
+type Result = {metrics?:{tools:string[]};success:boolean;message:string;toolUsed?:string;data?:Partial<Cart> & {
   restaurants?:Shop[];orderPlaced?:boolean;orderId?:string;exceedsBudget?:boolean;requiresExtraConfirmation?:boolean
 }}
 type Turn = {question:string;answer:Result}
@@ -33,6 +35,8 @@ function Answer({answer,active,send}:{answer:Result;active:boolean;send:(s:strin
   const canAct = active && answer.success
   return <div className="reply">
     <small>✦ &nbsp; TWIGGY GENIE</small>
+    {!!answer.metrics?.tools.length && <details className="trace"><summary>Tool calls ({answer.metrics.tools.length})</summary>
+      <ol>{answer.metrics.tools.map((tool,i)=><li key={i}><code>{tool}</code></li>)}</ol></details>}
     {dishes.length ? <>
       <p>{message.split('Here are my top recommendations')[0]?.trim()}</p>
       {canAct && <label className="qty">Quantity per add <select value={quantity} onChange={e=>setQuantity(Number(e.target.value))}>
@@ -129,7 +133,13 @@ export default function App(){
   const waiting=!!pending
   const total=cart?.totalPrice??0
   const edit=()=>{setDraft(profile);modal.current?.showModal()}
-  const suggestions=[['01','Something spicy','Find spicy food under 300'],['02','Dinner for less','A vegetarian dinner without dairy under 350'],['03','A sweet treat','A dessert under 150']]
+  const [clock,setClock]=useState(()=>new Date())
+  useEffect(()=>{
+    const timer=setInterval(()=>setClock(new Date()),60000)
+    return ()=>clearInterval(timer)
+  },[])
+  const [mealTitle,mealPrompt]=mealIdea(clock,profile.budget)
+  const suggestions=[['01','Something spicy','Find spicy food under 300'],['02',mealTitle,mealPrompt],['03','A sweet treat','A dessert under 150']]
   return <>
     <header><div className="bar"><b><i>✦</i> Twiggy Genie</b><span className={'status '+health}>{health}</span>
       <button disabled={waiting} onClick={()=>reset(profile)}>＋ New session</button></div></header>
@@ -140,7 +150,7 @@ export default function App(){
             <img src="/bowl.svg" alt=""/>
             <small>YOUR FOOD ASSISTANT</small>
             <h1>What are you <em>craving?</em></h1>
-            <p>Tell me a dish, a budget or just a mood.</p>
+            <p>Try a dish or explore suggestions for this time of day.</p>
             <div className="samples">{suggestions.map(([id,title,q])=>
               <button key={id} onClick={()=>setInput(q!)}><small>{id}</small> {title} <span>↗</span></button>)}</div>
           </div>}

@@ -1,4 +1,4 @@
-﻿# 🍽️ Twiggy Genie
+# 🍽️ Twiggy Genie
 
 ### AI-Powered Conversational Food Ordering Assistant
 
@@ -246,7 +246,7 @@ Keep credentials private and exclude the environment file from version control.
 
 ### 4. Configure the dataset
 
-Place the supplied dataset files under the project-level dataset directory.
+Place the supplied dataset files under the project-level dataset directory directly, without a nested subfolder.
 
 Required JSON files:
 
@@ -256,7 +256,7 @@ Required JSON files:
 
 Preserve the original restaurant and dish IDs.
 
-For a fresh development database, review the seed script and its reset behavior before running:
+On a fresh development database, the seed script upserts catalog entries by ID. It reads dataset/restaurants.json and dataset/dishes.json directly.
 
 ```bash
 node --import tsx src/seed.ts
@@ -324,7 +324,18 @@ http://localhost:5173
 }
 ```
 
-Authenticated requests require a valid bearer token.
+Authenticated requests require a valid bearer token. In PowerShell, create a fresh demo profile and copy the authorization value to the clipboard.
+
+```powershell
+$base = "http://localhost:5000"
+$body = @{diet="veg"; allergens=@("peanut"); city="Bengaluru"; budget=500} | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType "application/json" -Body $body
+Set-Clipboard -Value ("Bearer " + $session.token)
+```
+
+For MCP Inspector, choose Streamable HTTP, connect to `http://localhost:5000/mcp` and paste the clipboard value in the Authorization header. Use the remote HTTPS base for a deployed instance. Never publish tokens. See [Architecture](ARCHITECTURE.md).
+
+The web app displays a per-reply tool trace. Its middle suggestion changes with Indian local time, from breakfast through late-night meals. Select it to edit the prompt, then send to search available inventory.
 
 ---
 
@@ -389,7 +400,26 @@ Allergen information depends on the supplied catalog. Users should verify ingred
 
 An automated evaluation framework was implemented using the supplied intents dataset.
 
-### Recorded Evaluation Results
+<!-- M6:START -->
+### Latest instrumented evaluation
+
+| Metric | Result |
+|---|---:|
+| Automated task success | 34/40 (85%) |
+| Fail / review / error | 0 / 6 / 0 |
+| Detected violations / affected scenarios | 0 / 0 |
+| Mean MCP calls per scenario | 1.225 |
+| Mean scenario latency | 1079 ms |
+| Estimated Gemini cost, USD | 0.000605 |
+| Mean Gemini cost per scenario, USD | 0.000015125 |
+| Cost coverage | 40/40 |
+<!-- M6:END -->
+
+A violation is one distinct failed check message per scenario. Counts cover observed checks only. Missing evidence remains under review. Latency includes profile creation and all chat turns. The MCP count includes each attempted commerce tool call across turns, excluding connection and discovery. Model calls and MCP tools are measured separately.
+
+Cost uses [Gemini standard text list prices](https://ai.google.dev/gemini-api/docs/pricing) for gemini-3.1-flash-lite in USD per million tokens ($0.25 input, $0.025 cached input, $1.50 output including reasoning). The estimate excludes infrastructure and free-tier adjustments. A scenario with no model calls has zero model cost. Missing usage or an unpriced model leaves cost unavailable. Only the latest retained attempt for each scenario counts on resume.
+
+### Earlier evaluation before instrumentation
 
 | Evaluation Metric | Result |
 |---|---:|
@@ -427,7 +457,7 @@ These measurements reflect the recorded local evaluation runs. Actual performanc
 | 29 | Chicken biryani unavailable from eligible restaurants in Pune |
 | 34 | No eligible dessert matching the supplied restrictions in Hyderabad |
 
-These scenarios remain classified as REVIEW and are excluded from the automated pass count.
+These scenarios were classified as REVIEW in the earlier run and are excluded from the automated pass count.
 
 The evaluator checks structured catalog information, response wording and order previews. Final order approval is tested separately through the simulator.
 
@@ -540,7 +570,7 @@ Twiggy Genie is a demonstration application developed for simulated food orderin
 
 **Samala Bhavani**
 
-B.Tech – Computer Science and Engineering  
+B.Tech – Computer Science and Engineering
 Mahatma Gandhi Institute of Technology, Hyderabad
 
 GitHub: [bhavani355](https://github.com/bhavani355)

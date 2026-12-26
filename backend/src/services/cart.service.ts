@@ -292,11 +292,16 @@ export async function viewCart(userId: string) {
 export async function updateCartItem(
   userId: string,
   dishId: string,
-  quantity: number
+  quantity: number,
+  expectedRevision?: number
 ) {
   validateQuantity(quantity);
 
   const cart = await getCart(userId);
+
+  if (expectedRevision !== undefined && expectedRevision !== cart.revision) {
+    throw new CartError(409, "Cart changed. View the cart again before editing.");
+  }
 
   const item = cart.items.find(
     item => item.dishId === dishId
@@ -376,4 +381,28 @@ export async function clearCart(userId: string) {
     totalItems: 0,
     revision: cart.revision
   };
+}
+
+// Validate the complete replacement before one version-checked save.
+export async function swapCartItem(userId:string, oldId:string, newId:string, revision:number, expectedTotal:number) {
+  const cart = await getCart(userId);
+  const line = cart.items.find(i => i.dishId === oldId);
+  if (!line || cart.revision !== revision || cart.items.some(i => i.dishId === newId)) {
+    throw new CartError(409,"Cart changed or duplicate replacement. Request another suggestion.");
+  }
+  const dishes = await Dish.find({restaurant_id:cart.restaurantId,id:{$in:[oldId,newId]}}).lean();
+  const original = dishes.find(d => d.id === oldId);
+  const next = dishes.find(d => d.id === newId);
+  if (!original || !next || next.spice_level >= original.spice_level ||
+      next.veg_type !== original.veg_type || !next.allergens.every(a => original.allergens.includes(a))) {
+    throw new CartError(409,"Milder replacement unavailable.");
+  }
+  line.dishId = newId;
+  const summary = await calculateCart(userId,cart.items,cart.restaurantId ?? null);
+  if (summary.exceedsBudget || summary.totalPrice !== expectedTotal) {
+    throw new CartError(409,"Cart total changed or exceeds budget.");
+  }
+  cart.revision += 1;
+  await cart.save();
+  return {...summary,revision:cart.revision};
 }

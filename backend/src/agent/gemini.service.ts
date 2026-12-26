@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { beginModel } from "./metrics.js";
 
 import {
   GoogleGenAI,
@@ -442,6 +443,7 @@ export async function processAIRequest(
 
   try {
 
+    const finishModel = beginModel(MODEL);
     const response = await ai.models.generateContent({
       model: MODEL,
 
@@ -461,6 +463,7 @@ export async function processAIRequest(
       }
     });
 
+    finishModel(response.usageMetadata);
     const calls = response.functionCalls ?? [];
 
     // Handle direct AI responses

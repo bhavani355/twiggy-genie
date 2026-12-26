@@ -1,3 +1,4 @@
+import { measured } from "../agent/metrics.js";
 import express from "express";
 import { z } from "zod";
 
@@ -110,10 +111,7 @@ router.post(
       const { message } = validation.data;
 
       // Process message through AI agent
-      const result = await generateAgentResponse(
-        message,
-        token
-      );
+      const {result,metrics} = await measured(() => generateAgentResponse(message,token));
 
       // Prevent caching private conversations
       res.set("Cache-Control", "no-store");
@@ -121,6 +119,7 @@ router.post(
       // Return conversational response
       res.status(200).json({
         success: result.success,
+        metrics,
 
         message: result.message,
 
