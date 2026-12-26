@@ -18,6 +18,7 @@ import { startOrderSimulator } from "./services/tracking.service.js";
 import mcpRoutes from "./mcp/mcp.routes.js";
 
 const app = express();
+app.use(express.static("../frontend/dist"));
 
 // CORS configuration
 app.use(
