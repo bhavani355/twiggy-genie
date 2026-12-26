@@ -585,3 +585,37 @@ Project Repository: [Twiggy Genie](https://github.com/bhavani355/twiggy-genie)
 - Evaluation Token: POST https://twiggy-genie-ub08.onrender.com/api/eval/token
 
 The free hosting instance may require a short warm-up period after inactivity.
+
+## Environment Configuration
+
+Copy backend/.env.example to backend/.env and supply your own credentials.
+
+## Test Access
+
+The web demo creates a fresh simulated user.
+External MCP clients can obtain a bearer token through POST /api/eval/token using the example documented above.
+
+## Feature Status
+
+- Restaurant discovery and dietary filtering: Implemented
+- Cart management and quantity editing: Implemented
+- Confirmed dish swapping: Implemented
+- Order confirmation, tracking and cancellation: Implemented
+- Authenticated MCP tools: Implemented
+- Tool-call visibility: Implemented
+- Time-based meal suggestions: Implemented
+- Automated evaluation: 34 passed, 6 requiring review out of 40
+- Payments and deliveries: Simulated
+
+## AI Usage Log
+
+ChatGPT assisted with architecture planning, code generation,
+backend and frontend implementation, debugging, evaluation
+scripts, documentation and deployment troubleshooting.
+
+Gemini is integrated into the application for conversational
+intent interpretation and tool selection.
+
+I integrated the generated changes, ran build and evaluation
+checks, tested ordering workflows, used MCP Inspector and
+deployed the application on Render.

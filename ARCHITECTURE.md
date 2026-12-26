@@ -39,3 +39,20 @@ The browser shows the returned tool sequence after a response. This is not token
 ## Deployment checks
 
 Use HTTPS for a public deployment. Keep secrets in server environment variables. Configure the frontend API proxy, backend CORS and MCP origin allowlist for the intended deployment and inspector origins. The development proxy targets port 5000. Keep the internal MCP port aligned with the backend. Protect the demo environment against abuse. Verify a fresh token, list all eight tools in a real MCP client, test cross-user isolation, and reject invalid and expired confirmations before submission.
+
+## Data Model
+
+- User stores identity, dietary preferences, allergens and budget.
+- Restaurant stores location, cuisine and availability.
+- Dish references a restaurant and stores price, spice and allergens.
+- Cart belongs to a user and maintains items and a revision number.
+- Confirmation binds an order preview to a user and cart snapshot.
+- Order records purchased items, totals and simulated delivery status.
+
+## Engineering Trade-offs
+
+MongoDB supports flexible catalogue and user records.
+Server-side validation protects ordering constraints independently
+of language model responses. In-memory conversation state simplifies
+deployment but can be lost during restarts. Persistent session storage
+would improve horizontal scaling and recovery.
